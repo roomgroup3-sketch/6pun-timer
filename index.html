@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>読書タイマー</title>
+<link rel="manifest" href="./manifest.json">
+<link rel="apple-touch-icon" href="./apple-touch-icon.png">
+<meta name="theme-color" content="#F5F2EA">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="読書タイマー">
+<style>
+:root { color-scheme: light; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body { background: #F5F2EA; }
+
+.app {
+  min-height: 100vh;
+  background: #F5F2EA;
+  color: #232D36;
+  font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", "Noto Sans JP", system-ui, sans-serif;
+  max-width: 430px;
+  margin: 0 auto;
+  padding: calc(28px + env(safe-area-inset-top)) 20px calc(40px + env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.serif { font-family: "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", "BIZ UDMincho", serif; }
+
+.head { display: flex; justify-content: space-between; align-items: baseline; padding: 0 2px; }
+.head h1 { font-family: "Hiragino Mincho ProN", "Yu Mincho", serif; font-weight: 700; font-size: 20px; letter-spacing: 0.14em; }
+.head .date { font-size: 13px; color: #8A8375; letter-spacing: 0.06em; }
+
+.card {
+  background: #FDFCF8;
+  border: 1px solid #E4DFD2;
+  border-radius: 14px;
+  padding: 24px 22px;
+  position: relative;
+  overflow: hidden;
+}
+
+.timer-card { text-align: center; padding-top: 30px; padding-bottom: 26px; }
+
+/* しおり(進捗リボン) */
+.ribbon-track { position: absolute; top: 0; right: 26px; width: 14px; height: 100%; }
+.ribbon {
+  width: 100%;
+  height: 0%;
+  background: #9E3B2F;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - 9px), 0 100%);
+  transition: height 0.25s linear;
+  box-shadow: 0 1px 3px rgba(35,45,54,0.25);
+}
+
+.eyebrow { font-size: 12px; letter-spacing: 0.3em; color: #8A8375; margin-bottom: 6px; }
+.eyebrow.crimson { color: #9E3B2F; }
+
+.clock {
+  font-family: "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", serif;
+  font-weight: 800;
+  font-size: 78px;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  margin-bottom: 14px;
+}
+
+.controls { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+
+.btn {
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  border-radius: 999px;
+  padding: 12px 28px;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: transform 0.1s ease, opacity 0.15s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.btn:active { transform: scale(0.97); }
+.btn:focus-visible { outline: 2px solid #232D36; outline-offset: 2px; }
+.btn:disabled { opacity: 0.35; cursor: default; }
+
+.primary { background: #232D36; color: #F5F2EA; min-width: 140px; }
+.ghost { background: transparent; color: #8A8375; border-color: #D8D2C2; }
+.outline { background: transparent; color: #232D36; border-color: #232D36; width: 100%; }
+.crimson-btn { background: #9E3B2F; color: #FDFCF8; }
+
+.done-note { margin-top: 12px; font-size: 13px; color: #1E5C4C; display: none; }
+
+.record-card { text-align: center; }
+.record { font-size: 20px; margin-bottom: 16px; letter-spacing: 0.04em; }
+.record strong {
+  font-family: "Hiragino Mincho ProN", "Yu Mincho", serif;
+  font-weight: 800;
+  font-size: 40px;
+  padding: 0 4px;
+  font-variant-numeric: tabular-nums;
+}
+.paren { color: #8A8375; font-size: 16px; margin-left: 4px; }
+
+.finish {
+  background: transparent;
+  color: #9E3B2F;
+  border: 1.5px solid #9E3B2F;
+  padding: 14px;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.3em;
+  text-indent: 0.3em;
+  border-radius: 14px;
+  width: 100%;
+}
+
+.summary-card { text-align: center; border-color: #9E3B2F; display: none; }
+.summary-line { font-size: 16px; margin-bottom: 16px; line-height: 1.8; }
+.summary-line strong { font-family: "Hiragino Mincho ProN", "Yu Mincho", serif; font-weight: 800; font-size: 32px; padding: 0 3px; }
+
+.hint { font-size: 12px; color: #A39C8C; text-align: center; line-height: 1.7; }
+.warn { color: #9E3B2F; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ribbon, .btn { transition: none; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="head">
+    <h1>読書タイマー</h1>
+    <span class="date" id="dateLabel"></span>
+  </header>
+
+  <!-- タイマー -->
+  <section class="card timer-card">
+    <div class="ribbon-track" aria-hidden="true"><div class="ribbon" id="ribbon"></div></div>
+    <p class="eyebrow" id="eyebrow">6分間</p>
+    <p class="clock" id="clock" aria-live="polite">06:00</p>
+    <div class="controls">
+      <button class="btn primary" id="startPauseBtn">開始</button>
+      <button class="btn ghost" id="resetBtn" disabled>リセット</button>
+    </div>
+    <p class="done-note" id="doneNote">おつかれさまでした。記録しました。</p>
+  </section>
+
+  <!-- 本日の記録 -->
+  <section class="card record-card">
+    <p class="eyebrow">今日の記録</p>
+    <p class="record">累計<strong id="minutesEl">0</strong>分<span class="paren">(<span id="countEl">0</span>回)</span></p>
+    <button class="btn outline" id="copyRecordBtn">記録をコピー</button>
+  </section>
+
+  <!-- 読了 -->
+  <button class="btn finish" id="finishBtn">読了</button>
+
+  <section class="card summary-card" id="summaryCard">
+    <p class="eyebrow crimson">読了</p>
+    <p class="summary-line" id="summaryLine"></p>
+    <div class="controls">
+      <button class="btn crimson-btn" id="copySummaryBtn">結果をコピー</button>
+      <button class="btn ghost" id="closeSummaryBtn">閉じる</button>
+    </div>
+  </section>
+
+  <p class="hint" id="hint">回数は6分のタイマーが最後まで完了した時点で記録されます。</p>
+</div>
+
+<script>
+"use strict";
+
+var DURATION_MS = 6 * 60 * 1000;
+
+// ---------- 保存(localStorage / 使えない環境ではメモリ) ----------
+var store = (function () {
+  var mem = {};
+  var persistent = false;
+  try {
+    localStorage.setItem("__probe__", "1");
+    localStorage.removeItem("__probe__");
+    persistent = true;
+  } catch (e) {}
+  return {
+    persistent: persistent,
+    get: function (k) {
+      if (persistent) { try { return localStorage.getItem(k); } catch (e) {} }
+      return Object.prototype.hasOwnProperty.call(mem, k) ? mem[k] : null;
+    },
+    set: function (k, v) {
+      mem[k] = v;
+      if (persistent) { try { localStorage.setItem(k, v); } catch (e) {} }
+    }
+  };
+})();
+
+// ---------- 日付・時間 ----------
+function pad(n) { return String(n).padStart(2, "0"); }
+function dateKey(d) {
+  d = d || new Date();
+  return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+}
+function dateLabelJa(d) {
+  d = d || new Date();
+  var w = ["日","月","火","水","木","金","土"][d.getDay()];
+  return (d.getMonth() + 1) + "月" + d.getDate() + "日(" + w + ")";
+}
+function dateShort(d) {
+  d = d || new Date();
+  return d.getFullYear() + "/" + (d.getMonth() + 1) + "/" + d.getDate();
+}
+function formatTime(ms) {
+  var t = Math.max(0, Math.ceil(ms / 1000));
+  return pad(Math.floor(t / 60)) + ":" + pad(t % 60);
+}
+
+// ---------- 要素 ----------
+function $(id) { return document.getElementById(id); }
+var clockEl = $("clock"), ribbonEl = $("ribbon"), eyebrowEl = $("eyebrow");
+var startPauseBtn = $("startPauseBtn"), resetBtn = $("resetBtn"), doneNote = $("doneNote");
+var minutesEl = $("minutesEl"), countEl = $("countEl");
+var copyRecordBtn = $("copyRecordBtn"), finishBtn = $("finishBtn");
+var summaryCard = $("summaryCard"), summaryLine = $("summaryLine");
+var copySummaryBtn = $("copySummaryBtn"), closeSummaryBtn = $("closeSummaryBtn");
+
+// ---------- 状態 ----------
+var remaining = DURATION_MS;
+var running = false;
+var endTime = null;
+var intervalId = null;
+var count = 0;
+var day = dateKey();
+var audioCtx = null;
+var doneTimer = null;
+
+// ---------- 記録の読み書き ----------
+function loadToday() {
+  var raw = store.get("reading-log:" + day);
+  if (raw) {
+    try { count = Number(JSON.parse(raw).count) || 0; } catch (e) { count = 0; }
+  }
+}
+function saveToday() {
+  store.set("reading-log:" + day, JSON.stringify({ count: count }));
+}
+
+// ---------- 描画 ----------
+function renderTimer() {
+  clockEl.textContent = formatTime(remaining);
+  var progress = 1 - remaining / DURATION_MS;
+  ribbonEl.style.height = Math.min(100, progress * 100) + "%";
+  startPauseBtn.textContent = running ? "一時停止" : (remaining < DURATION_MS ? "再開" : "開始");
+  resetBtn.disabled = !running && remaining === DURATION_MS;
+  eyebrowEl.textContent = running ? "読書中" : "6分間";
+}
+function renderRecord() {
+  minutesEl.textContent = String(count * 6);
+  countEl.textContent = String(count);
+}
+
+// ---------- チャイム ----------
+function chime() {
+  try {
+    if (!audioCtx) return;
+    var now = audioCtx.currentTime;
+    [[880, 0, 0.7], [1174.66, 0.18, 0.9]].forEach(function (t) {
+      var osc = audioCtx.createOscillator();
+      var gain = audioCtx.createGain();
+      osc.type = "sine";
+      osc.frequency.value = t[0];
+      gain.gain.setValueAtTime(0.0001, now + t[1]);
+      gain.gain.exponentialRampToValueAtTime(0.25, now + t[1] + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + t[1] + t[2]);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now + t[1]);
+      osc.stop(now + t[1] + t[2] + 0.05);
+    });
+  } catch (e) {}
+}
+
+// ---------- タイマー ----------
+function complete() {
+  clearInterval(intervalId);
+  running = false;
+  remaining = DURATION_MS;
+  chime();
+
+  var today = dateKey();
+  if (day !== today) { day = today; count = 1; $("dateLabel").textContent = dateLabelJa(); }
+  else { count += 1; }
+  saveToday();
+
+  renderTimer();
+  renderRecord();
+  eyebrowEl.textContent = "6分読了";
+  doneNote.style.display = "block";
+  clearTimeout(doneTimer);
+  doneTimer = setTimeout(function () {
+    doneNote.style.display = "none";
+    if (!running) eyebrowEl.textContent = "6分間";
+  }, 4000);
+}
+
+function start() {
+  try {
+    if (!audioCtx) {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) audioCtx = new AC();
+    }
+    if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
+  } catch (e) {}
+
+  doneNote.style.display = "none";
+  endTime = Date.now() + remaining;
+  running = true;
+  clearInterval(intervalId);
+  intervalId = setInterval(function () {
+    var rem = endTime - Date.now();
+    if (rem <= 0) { complete(); }
+    else { remaining = rem; renderTimer(); }
+  }, 200);
+  renderTimer();
+}
+
+function pause() {
+  clearInterval(intervalId);
+  remaining = Math.max(0, endTime - Date.now());
+  running = false;
+  renderTimer();
+}
+
+function reset() {
+  clearInterval(intervalId);
+  running = false;
+  remaining = DURATION_MS;
+  renderTimer();
+}
+
+// ---------- コピー ----------
+function copyText(text, btn, label) {
+  function feedback() {
+    btn.textContent = "コピーしました ✓";
+    setTimeout(function () { btn.textContent = label; }, 2000);
+  }
+  function fallback() {
+    var ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    var ok = false;
+    try { ok = document.execCommand("copy"); } catch (e) {}
+    document.body.removeChild(ta);
+    if (ok) feedback();
+  }
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(feedback, fallback);
+  } else {
+    fallback();
+  }
+}
+
+// ---------- イベント ----------
+startPauseBtn.addEventListener("click", function () { running ? pause() : start(); });
+resetBtn.addEventListener("click", reset);
+
+copyRecordBtn.addEventListener("click", function () {
+  copyText(dateShort() + " 読書記録 累計" + (count * 6) + "分(" + count + "回)", copyRecordBtn, "記録をコピー");
+});
+
+finishBtn.addEventListener("click", function () {
+  var m = count * 6, c = count, d = dateShort();
+  summaryLine.innerHTML = d + "は 累計<strong>" + m + "</strong>分<span class='paren'>(" + c + "回)</span> 読みました";
+  summaryCard.style.display = "block";
+  finishBtn.style.display = "none";
+  copySummaryBtn.onclick = function () {
+    copyText(d + " 読了 累計" + m + "分(" + c + "回)", copySummaryBtn, "結果をコピー");
+  };
+});
+
+closeSummaryBtn.addEventListener("click", function () {
+  summaryCard.style.display = "none";
+  finishBtn.style.display = "block";
+});
+
+// ---------- 初期化 ----------
+$("dateLabel").textContent = dateLabelJa();
+loadToday();
+renderTimer();
+renderRecord();
+if (!store.persistent) {
+  $("hint").innerHTML = "回数は6分のタイマーが最後まで完了した時点で記録されます。<br><span class='warn'>この環境では記録の自動保存ができません。終了前に「記録をコピー」でメモに残してください。</span>";
+}
+
+// ---------- オフライン用サービスワーカー ----------
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("./sw.js").catch(function (e) {
+    console.error("service worker登録に失敗", e);
+  });
+}
+</script>
+</body>
+</html>
